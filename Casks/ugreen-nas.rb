@@ -1,8 +1,8 @@
 cask "ugreen-nas" do
-  version "1.21.0.80330"
-  sha256 "60892cf81716e6409aabe9a682451c275af4fd142b1670bf932c0691d663c393"
+  version "1.22.0.80749"
+  sha256 "29e9bdf46e7dbc160d590b2fea0ef32207e40d6a2f6547eb77744cd63461df64"
 
-  url "https://homebrew-proxy.imbytecat.workers.dev/ugnas/dl?v=#{version}&id=654"
+  url "https://homebrew-proxy.imbytecat.workers.dev/ugnas/dl?v=#{version}&id=677"
   name "UGREEN NAS"
   name "绿联云"
   desc "Desktop client for UGREEN NAS storage devices"
