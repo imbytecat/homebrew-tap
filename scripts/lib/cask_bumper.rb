@@ -30,14 +30,32 @@ module CaskBumper
       download_url
       info = upstream
       version = info.fetch(:version)
-      current = current_cask_version
+      current = File.read(@cask_path)[/^\s*version\s+"([^"]+)"/, 1]
       if current == version && cask_url_template == cask_url_after_bump
         warn "[#{@name}] already at #{version}"
         return
       end
       warn "[#{@name}] bump #{current} -> #{version}"
 
-      sha = download_and_sha256(expected_md5: info[:md5])
+      expected_md5 = info[:md5]
+      sha = Dir.mktmpdir("#{@name}-bump-") do |tmp|
+        dest = File.join(tmp, "download")
+        warn "[#{@name}] GET #{download_url}"
+        unless system("curl", "-fL", "--retry", "3",
+                      "--connect-timeout", "15",
+                      "--max-time", "900", "--retry-max-time", "900",
+                      "-o", dest, download_url)
+          abort "curl failed"
+        end
+
+        if expected_md5
+          actual = Digest::MD5.file(dest).hexdigest
+          abort "md5 mismatch: got #{actual}, expected #{expected_md5}" if actual != expected_md5
+        end
+
+        validate_download(dest)
+        Digest::SHA256.file(dest).hexdigest
+      end
       rewrite_cask(version: version, sha256: sha)
       warn "[#{@name}] wrote #{@cask_path}"
     end
@@ -61,10 +79,6 @@ module CaskBumper
       "#{WORKER_BASE}#{path}"
     end
 
-    def current_cask_version
-      File.read(@cask_path)[/^\s*version\s+"([^"]+)"/, 1]
-    end
-
     def cask_url_template
       template = File.read(@cask_path)[/^\s*url\s+"([^"]+)"/, 1] || abort("can't read url from #{@cask_path}")
       abort "cask URL must interpolate version: #{template}" unless template.match?(/\#\{version[.\w]*\}/)
@@ -73,27 +87,6 @@ module CaskBumper
 
     def cask_url_after_bump
       cask_url_template
-    end
-
-    def download_and_sha256(expected_md5: nil)
-      Dir.mktmpdir("#{@name}-bump-") do |tmp|
-        dest = File.join(tmp, "download")
-        warn "[#{@name}] GET #{download_url}"
-        unless system("curl", "-fL", "--retry", "3",
-                      "--connect-timeout", "15",
-                      "--max-time", "900", "--retry-max-time", "900",
-                      "-o", dest, download_url)
-          abort "curl failed"
-        end
-
-        if expected_md5
-          actual = Digest::MD5.file(dest).hexdigest
-          abort "md5 mismatch: got #{actual}, expected #{expected_md5}" if actual != expected_md5
-        end
-
-        validate_download(dest)
-        Digest::SHA256.file(dest).hexdigest
-      end
     end
 
     def validate_download(_path); end
@@ -125,7 +118,8 @@ module CaskBumper
       token = github_api_token(uri)
       req["Authorization"] = "Bearer #{token}" if token
       res = http.request(req)
-      abort "HTTP #{res.code} #{url}: #{res.body[0, 200]}" unless res.is_a?(Net::HTTPSuccess)
+      body_preview = res.body[0, 200]
+      abort "HTTP #{res.code} #{url}: #{body_preview}" unless res.is_a?(Net::HTTPSuccess)
       JSON.parse(res.body)
     end
 
