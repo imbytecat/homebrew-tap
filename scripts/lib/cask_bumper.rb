@@ -125,7 +125,8 @@ module CaskBumper
       token = github_api_token(uri)
       req["Authorization"] = "Bearer #{token}" if token
       res = http.request(req)
-      abort "HTTP #{res.code} #{url}: #{res.body[0, 200]}" unless res.is_a?(Net::HTTPSuccess)
+      body_preview = res.body[0, 200]
+      abort "HTTP #{res.code} #{url}: #{body_preview}" unless res.is_a?(Net::HTTPSuccess)
       JSON.parse(res.body)
     end
 
