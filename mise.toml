@@ -1,0 +1,6 @@
+[tools]
+node = "24"
+pnpm = "12"
+just = "1"
+actionlint = "1"
+shellcheck = "0.12"
