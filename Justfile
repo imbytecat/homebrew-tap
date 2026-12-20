@@ -4,23 +4,26 @@ set shell := ["bash", "-ceuo", "pipefail"]
 default:
     @just --list
 
-# Refresh one cask's version + sha256 from upstream. Example: `just bump ugreen-nas`.
+# Run the bump workflow on GitHub for one cask. Example: `just bump ugreen-nas`.
 bump CASK:
-    ruby scripts/bump-{{CASK}}.rb
+    gh workflow run bump.yml -f cask={{CASK}}
 
-# Lint Ruby scripts (rubocop) + GitHub workflows (actionlint+shellcheck).
+# Lint GitHub workflows (actionlint+shellcheck).
 style:
-    rubocop scripts
     actionlint .github/workflows/*.yml
 
-# Worker: tsc typecheck + vitest. Requires `cd worker && npm install` first.
-worker-test:
-    cd worker && npm run typecheck && npm test
+[private]
+worker-deps:
+    cd worker && pnpm install --frozen-lockfile
+
+# Worker: tsc typecheck + vitest.
+worker-test: worker-deps
+    cd worker && pnpm run typecheck && pnpm test
 
 # Worker: live dev server at http://localhost:8787.
-worker-dev:
-    cd worker && npm run dev
+worker-dev: worker-deps
+    cd worker && pnpm run dev
 
 # Worker: deploy to Cloudflare (CI handles main; use this for ad-hoc deploys).
-worker-deploy:
-    cd worker && npx wrangler deploy
+worker-deploy: worker-deps
+    cd worker && pnpm run deploy

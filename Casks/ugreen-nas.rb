@@ -1,8 +1,8 @@
 cask "ugreen-nas" do
-  version "1.22.0.80749"
+  version "1.22.0.80749,677"
   sha256 "29e9bdf46e7dbc160d590b2fea0ef32207e40d6a2f6547eb77744cd63461df64"
 
-  url "https://homebrew-proxy.imbytecat.workers.dev/ugnas/dl?v=#{version}&id=677"
+  url "https://homebrew-proxy.imbytecat.workers.dev/ugnas/dl?v=#{version.csv.first}&id=#{version.csv.second}"
   name "UGREEN NAS"
   name "绿联云"
   desc "Desktop client for UGREEN NAS storage devices"
@@ -11,10 +11,13 @@ cask "ugreen-nas" do
   livecheck do
     url "https://api-zh.ugnas.com/api/system/v3/sa/apk"
     strategy :json do |json|
-      json.dig("data", "appSoftVers")
-          &.find { |item| item["appNo"] == "com.ugreenNasPro.mac" && item["clientBit"].to_i == 3 }
-          &.dig("verName")
-          &.delete_prefix("v")
+      item = json.dig("data", "appSoftVers")&.find do |app|
+        app["appNo"] == "com.ugreenNasPro.mac" && app["clientBit"].to_i == 3
+      end
+      next if item.blank?
+
+      version = item["verName"].delete_prefix("v")
+      "#{version},#{item["id"]}"
     end
   end
 

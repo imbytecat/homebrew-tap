@@ -8,7 +8,7 @@ CAPTCHAs on vendor APIs.
 ## Stack
 
 - TypeScript on Workers runtime, [Hono](https://hono.dev) for routing
-- Wrangler + vitest pinned in `package.json` (lockfile required for `npm ci`)
+- Wrangler + vitest pinned in `package.json` + `pnpm-lock.yaml` (CI runs `pnpm install --frozen-lockfile`)
 - [`redirectProxy`](src/lib/proxy.ts) — vendor modules supply one or more resolver functions (by version, by pinned artifact id, etc.) + cache key + TTL
 
 ## Routes
@@ -20,24 +20,22 @@ CAPTCHAs on vendor APIs.
 ## Local dev
 
 ```sh
-nix develop                        # from repo root: ruby + node + just + wrangler deps
-cd worker && npm install           # once
-just worker-dev                    # wrangler dev at http://localhost:8787
-just worker-test                   # tsc --noEmit + vitest
+mise install                       # from repo root: node + pnpm + just
+just worker-dev                    # pnpm install + wrangler dev at http://localhost:8787
+just worker-test                   # pnpm install + tsc --noEmit + vitest
 ```
 
 ## First-time deploy
 
 ```sh
 cd worker
-npm install
-npx wrangler login                 # browser-based OAuth
-npx wrangler deploy
+pnpm install
+pnpm exec wrangler login           # browser-based OAuth
+pnpm run deploy
 ```
 
 Wrangler assigns `https://homebrew-proxy.<your-subdomain>.workers.dev`. If
-your CF subdomain isn't `imbytecat`, update `CaskBumper::WORKER_BASE` in
-`scripts/lib/cask_bumper.rb` and each cask's `url` / `verified:`.
+your CF subdomain isn't `imbytecat`, update each proxied cask's `url`.
 
 ## Auto-deploy from CI
 
@@ -46,9 +44,9 @@ gh secret set CLOUDFLARE_API_TOKEN
 ```
 
 Token from Cloudflare Dashboard → My Profile → API Tokens → *Edit Cloudflare
-Workers* template. `.github/workflows/deploy-worker.yml` runs `npm ci`,
-typecheck, vitest, then `wrangler deploy` on every push to `main` touching
-`worker/**` or the workflow itself.
+Workers* template. `.github/workflows/worker.yml` runs typecheck + vitest on
+every PR/push touching `worker/**`, `mise.toml`, or the workflow, then
+`pnpm run deploy` on pushes to `main`.
 
 ## Cache
 

@@ -1,6 +1,6 @@
 cask "roxy-browser" do
-  version "4.1.5"
-  sha256 "0f495d8201d39602f417c8506eef782143f559c42e3d3d105fea60c861178e9e"
+  version "4.1.6"
+  sha256 "b2e1d4c38f6ee731c2369ea1600468157024313de92f07054c231c360011b831"
 
   url "https://sgp1.vultrobjects.com/roxybrowseross/private/package/app/macOS/apple/#{version}/RoxyBrowser_apple_#{version}.pkg"
   name "RoxyBrowser"
@@ -9,9 +9,10 @@ cask "roxy-browser" do
   homepage "https://roxybrowser.cn/"
 
   livecheck do
-    url "https://dl.roxybrowser.com/app-download/macOS-apple-latest"
-    regex(%r{/macOS/apple/(\d+(?:\.\d+)+)/RoxyBrowser_apple_}i)
-    strategy :header_match
+    url "https://api.roxybrowser.net/app_statistics/get_official_website_version_data_config"
+    strategy :json do |json|
+      json.dig("data", "macVersion")
+    end
   end
 
   auto_updates true
