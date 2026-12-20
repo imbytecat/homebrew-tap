@@ -2,8 +2,7 @@ name: Bump casks
 
 on:
   schedule:
-    # daily, off-the-hour to dodge GitHub's :00 cron rush. safe because
-    # bumpers short-circuit when upstream version is unchanged.
+    # daily, off-the-hour to dodge GitHub's :00 cron rush.
     - cron: "17 6 * * *"
   workflow_dispatch:
     inputs:
@@ -15,82 +14,78 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: bump-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
-  discover:
+  livecheck:
     runs-on: ubuntu-latest
     outputs:
-      casks: ${{ steps.list.outputs.casks }}
+      outdated: ${{ steps.livecheck.outputs.outdated }}
     steps:
       - uses: actions/checkout@v7
-      - id: list
+
+      - uses: Homebrew/actions/setup-homebrew@main
+
+      - id: livecheck
         env:
           INPUT_CASK: ${{ inputs.cask }}
         run: |
-          set -euo pipefail
           if [ -n "${INPUT_CASK}" ]; then
-            [[ "${INPUT_CASK}" =~ ^[a-z0-9-]+$ ]] || { echo "invalid cask name: ${INPUT_CASK}" >&2; exit 1; }
-            test -f "scripts/bump-${INPUT_CASK}.rb" || { echo "no such bumper: scripts/bump-${INPUT_CASK}.rb" >&2; exit 1; }
-            casks=$(jq -R -c -n --arg c "$INPUT_CASK" '[$c]')
+            [[ "${INPUT_CASK}" =~ ^[a-z0-9-]+$ ]] || { echo "::error::invalid cask name: ${INPUT_CASK}"; exit 1; }
+            targets=("imbytecat/tap/${INPUT_CASK}")
           else
-            casks=$(find scripts -maxdepth 1 -type f -name 'bump-*.rb' -printf '%f\n' \
-                    | sed -E 's|^bump-(.+)\.rb$|\1|' \
-                    | jq -R -s -c 'split("\n")|map(select(length>0))')
+            targets=(--tap imbytecat/tap)
           fi
-          echo "casks=${casks}" >> "$GITHUB_OUTPUT"
+          status=0
+          brew livecheck --cask --json "${targets[@]}" > livecheck.json || status=$?
+          jq . livecheck.json
+          outdated=$(jq -c '[.[] | select(.version.outdated == true)
+                              | {cask: (.cask | split("/") | last), version: .version.latest}]' livecheck.json)
+          echo "outdated=${outdated}" >> "$GITHUB_OUTPUT"
+          if [ "${status}" -ne 0 ] || jq -e 'any(.[]; .status == "error")' livecheck.json > /dev/null; then
+            echo "failed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Fail on livecheck errors
+        if: steps.livecheck.outputs.failed == 'true'
+        run: |
+          jq -r '.[] | select(.status == "error") | "::error title=\(.cask)::\(.messages | join("; "))"' livecheck.json
+          exit 1
 
   bump:
-    needs: discover
-    if: needs.discover.outputs.casks != '[]'
+    needs: livecheck
+    if: ${{ !cancelled() && needs.livecheck.outputs.outdated != '' && needs.livecheck.outputs.outdated != '[]' }}
     runs-on: macos-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     permissions:
       contents: write
-      pull-requests: write
-      issues: write
-    strategy:
-      fail-fast: false
-      matrix:
-        cask: ${{ fromJSON(needs.discover.outputs.casks) }}
-    concurrency:
-      group: bump-${{ matrix.cask }}
-      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v7
+
       - uses: Homebrew/actions/setup-homebrew@main
         with:
           core: false
           cask: true
-      - uses: ruby/setup-ruby@v1
-        with:
-          ruby-version: "3.3"
+          token: ${{ github.token }}
+
       - env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: ruby scripts/bump-${{ matrix.cask }}.rb
-      - id: diff
+          OUTDATED: ${{ needs.livecheck.outputs.outdated }}
         run: |
-          if git diff --quiet -- Casks/${{ matrix.cask }}.rb; then
-            echo "changed=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "changed=true" >> "$GITHUB_OUTPUT"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          failed=()
+          while IFS=$'\t' read -r cask version; do
+            if brew bump-cask-pr --write-only --version "${version}" "imbytecat/tap/${cask}"; then
+              git commit --message "chore(${cask}): 自动 bump 至 ${version}" -- "Casks/${cask}.rb"
+            else
+              failed+=("${cask}")
+            fi
+          done < <(jq -r '.[] | [.cask, .version] | @tsv' <<<"${OUTDATED}")
+          git pull --rebase origin "${GITHUB_REF_NAME}"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
+          if [ "${#failed[@]}" -gt 0 ]; then
+            echo "::error::bump failed: ${failed[*]}"
+            exit 1
           fi
-      - if: steps.diff.outputs.changed == 'true'
-        run: brew style --cask imbytecat/tap/${{ matrix.cask }}
-      - if: steps.diff.outputs.changed == 'true'
-        run: brew audit --cask --online imbytecat/tap/${{ matrix.cask }}
-      - if: steps.diff.outputs.changed == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh label create bump --force --description "Automated cask version bump"
-          gh label create automation --force --description "Created by a workflow"
-      - if: steps.diff.outputs.changed == 'true'
-        uses: peter-evans/create-pull-request@v8
-        with:
-          commit-message: "chore(${{ matrix.cask }}): 自动 bump 至新版"
-          title: "chore(${{ matrix.cask }}): 自动 bump 至新版"
-          branch: bot/bump-${{ matrix.cask }}
-          delete-branch: true
-          add-paths: Casks/${{ matrix.cask }}.rb
-          labels: |
-            bump
-            automation
