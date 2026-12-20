@@ -108,12 +108,19 @@ session hook will object otherwise.
   leaves a stale UGREEN cask uninstallable (see Worker). Pushes made with
   `${{ github.token }}` trigger no workflows, so `bump-cask-pr`'s inline
   audit + style are the gate.
-- livecheck and `bump-cask-pr` never look at the redirect *host*. The cask
-  `url` keeps whatever CDN serves the files: `roxy-browser`'s `-latest`
-  redirect moved to an Aliyun OSS host that answered 403 when probed,
-  while the cask's Vultr URL kept serving every new build. Only touch the
-  `url` when it stops serving new versions — `bump-cask-pr`'s download
-  then fails and the run goes red.
+- **`header_match` needs a redirect chain that ends in 2xx.** When the last
+  hop answers 4xx to both HEAD and GET, Homebrew's `curl_headers` raises
+  and `page_headers` drops every header — the first hop's `Location`
+  included — so livecheck reports "Unable to get versions"
+  ([headers.rb](https://github.com/Homebrew/brew/blob/main/Library/Homebrew/utils/curl/headers.rb)).
+  `roxy-browser`'s `-latest` redirect ends at an Aliyun OSS bucket that
+  answers 403 to anonymous requests, so its livecheck reads the version
+  JSON the vendor's download page uses instead.
+- The cask `url` keeps whatever CDN serves the files; livecheck and
+  `bump-cask-pr` never look at the download host. `roxy-browser` stays on
+  Vultr, which keeps serving every build. Only touch the `url` when it
+  stops serving new versions — `bump-cask-pr`'s download then fails and
+  the run goes red.
 - `concurrency: bump-${{ github.ref }}` serializes schedule + manual runs on
   one branch; a manual dispatch on a feature branch pushes bump commits to
   that branch, not `main`.
@@ -238,9 +245,10 @@ anything still on `node20`.
 ## Adding a new cask
 
 1. **Probe vendor API**: confirm there's a version source reachable from
-   GitHub's US runners without CAPTCHA (it becomes the `livecheck` block)
-   and a download endpoint. Document whether the download endpoint
-   requires a session / captcha / signature.
+   GitHub's US runners without CAPTCHA (it becomes the `livecheck` block;
+   prefer a version JSON over a `-latest` redirect, see "Bump flow") and a
+   download endpoint. Document whether the download endpoint requires a
+   session / captcha / signature.
 2. **Inventory bundle IDs**: mount the DMG (`hdiutil attach -nobrowse
    -readonly <file>.dmg`) or expand the pkg (`pkgutil --expand-full
    <file>.pkg <dir>`), enumerate all `Info.plist` bundle IDs (main +

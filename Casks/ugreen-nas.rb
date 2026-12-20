@@ -16,7 +16,8 @@ cask "ugreen-nas" do
       end
       next if item.blank?
 
-      "#{item["verName"].delete_prefix("v")},#{item["id"]}"
+      version = item["verName"].delete_prefix("v")
+      "#{version},#{item["id"]}"
     end
   end
 

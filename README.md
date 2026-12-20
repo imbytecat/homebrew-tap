@@ -37,8 +37,7 @@ Casks whose vendor CDN is publicly reachable (e.g. `roxy-browser`) point
 `url` straight at the CDN and skip the Worker.
 
 - Cask pins `version` + `sha256` of the published build; its `livecheck`
-  block reads the vendor's version source (LIST endpoint, version JSON, or
-  `-latest` redirect — no CAPTCHA).
+  block reads the vendor's version API (JSON, reachable without CAPTCHA).
 - A daily GitHub Action runs `brew livecheck` over the tap and, for each
   outdated cask, `brew bump-cask-pr --write-only` (downloads the new build,
   rewrites `version` + `sha256`, runs `brew audit --online` + `brew style`),
